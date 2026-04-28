@@ -24,7 +24,54 @@ class IPPanel implements SmsChannel
 
     public function sendText(string $phone, string $text): bool
     {
-        throw new RuntimeException('IPPanel::sendText() not yet implemented (Task 2.7).');
+        $apiKey = $this->requireConfig('api_key');
+        $fromNumber = $this->requireConfig('from_number');
+        $url = (string) config('ippanel.urls.edge');
+        $timeout = (int) config('ippanel.timeout', 30);
+
+        $payload = json_encode([
+            'sending_type' => 'webservice',
+            'from_number' => $fromNumber,
+            'message' => $text,
+            'params' => ['recipients' => [$phone]],
+        ], JSON_UNESCAPED_UNICODE);
+
+        $log = $this->log();
+        $log->info('[IPPANEL:EDGE] Sending request', ['mobile' => $phone, 'url' => $url, 'from' => $fromNumber]);
+
+        $response = $this->http->postJson(
+            $url,
+            $payload,
+            ['Content-Type: application/json', 'Authorization: ' . $apiKey],
+            $timeout,
+        );
+
+        $log->info('[IPPANEL:EDGE] Response received', [
+            'mobile' => $phone, 'http_code' => $response->status, 'elapsed_ms' => $response->elapsedMs,
+            'server_ip' => $response->primaryIp,
+            'response_body' => mb_substr($response->body, 0, 500),
+        ]);
+
+        if ($response->curlErrno !== null) {
+            $log->error('[IPPANEL:EDGE] cURL error', [
+                'mobile' => $phone, 'errno' => $response->curlErrno, 'error' => $response->curlError,
+            ]);
+            return false;
+        }
+
+        $decoded = $response->json();
+        if ($response->isOk() && is_array($decoded) && ($decoded['meta']['status'] ?? false) === true) {
+            $log->info('[IPPANEL:EDGE] Sent successfully', ['mobile' => $phone]);
+            return true;
+        }
+
+        $errorMsg = $decoded['meta']['message'] ?? 'unknown error';
+        $log->error('[IPPANEL:EDGE] Send failed', [
+            'mobile' => $phone, 'http_code' => $response->status, 'error' => $errorMsg,
+            'response_body' => mb_substr($response->body, 0, 500),
+        ]);
+
+        return false;
     }
 
     public function sendPattern(string $phone, string $patternCode, array $variables): bool
