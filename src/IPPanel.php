@@ -19,7 +19,14 @@ class IPPanel implements SmsChannel
 
     public function sendOtp(string $phone, string $code): bool
     {
-        throw new RuntimeException('IPPanel::sendOtp() not yet implemented (Task 2.8).');
+        $patternCode = $this->requireConfig('otp_pattern');
+        $variableName = (string) config('ippanel.otp_variable', 'onetimepassword');
+
+        return $this->sendPattern(
+            phone: $phone,
+            patternCode: $patternCode,
+            variables: [$variableName => $code],
+        );
     }
 
     public function sendText(string $phone, string $text): bool
